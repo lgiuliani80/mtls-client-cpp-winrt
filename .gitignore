@@ -1,0 +1,12 @@
+.vs
+build
+*.dir
+CMakeFiles
+Debug
+Release
+bin
+obj
+*.vcxproj*
+*.slnx
+CMakeCache.txt
+*.cmake
