@@ -18,8 +18,11 @@ does not take ownership of the originals.
 ## Requirements and build
 
 Use Windows 10 1809 or later, the Windows SDK with C++/WinRT, MSVC with C++20,
-CMake 3.20 or later, and the .NET 10 SDK or later. No external packages are
-required. From the directory containing `CMakeLists.txt`, run:
+CMake 3.20 or later, and the .NET 10 SDK or later. The test project requires
+MSTest packages from your configured NuGet sources. With Visual Studio generators,
+CMake restores both .NET projects during configuration and reconfigures when their
+project files change. Other generators use `dotnet build`, which restores
+implicitly. From the directory containing `CMakeLists.txt`, run:
 
 ```powershell
 cmake -S . -B build
@@ -159,3 +162,108 @@ client.Connect(L"server", L"443");
 `TlsClient` exposes `Send` and `Receive` for application data. Include
 `<mtls/handle_bridge.h>` separately to use the bridge, or `<mtls/mtls.h>` for
 both classes.
+
+### Using the socket bridge
+
+`HandleBridge` adapts an existing Windows transport handle to the TCP interface
+required by `TlsClient`. It listens on an automatically assigned port on
+`127.0.0.1`, accepts one connection, and forwards bytes in both directions:
+
+```text
+TlsClient <-- TLS over loopback TCP --> HandleBridge <-- TLS bytes over HANDLE --> TLS server
+```
+
+The bridge does not terminate TLS or add message framing. The remote endpoint
+must perform TLS over the underlying transport, as the named-pipe server does.
+Create a new bridge for each connection; `Port()` returns the local port to
+pass to `TlsClient::Connect`, not the remote server's port.
+
+For a duplex named pipe, open the handle with `GENERIC_READ | GENERIC_WRITE`
+and `FILE_FLAG_OVERLAPPED`, then pass it to the following function:
+
+```cpp
+#include <mtls/handle_bridge.h>
+#include <mtls/tls_client.h>
+
+#include <array>
+#include <cstdint>
+#include <exception>
+#include <span>
+#include <stdexcept>
+#include <string>
+
+void UseBridge(HANDLE transport)
+{
+    mtls::HandleBridge bridge(transport, 120000, mtls::HandleIoMode::Overlapped);
+    try {
+        {
+            mtls::TlsClient client;
+            client.SetClientCertificate(L"CLIENT_THUMBPRINT");
+            client.SetServerCertificatePin(L"SERVER_THUMBPRINT");
+            client.Connect(L"127.0.0.1", std::to_wstring(bridge.Port()));
+
+            auto receiveFour = [&client] {
+                std::array<std::uint8_t, 4> bytes{};
+                std::size_t offset = 0;
+                while (offset < bytes.size()) {
+                    const auto count = client.Receive(std::span(bytes).subspan(offset));
+                    if (!count) throw std::runtime_error("Unexpected TLS EOF");
+                    offset += count;
+                }
+                return bytes;
+            };
+
+            // An empty echo request: four-byte big-endian length, then no payload.
+            const std::array<std::uint8_t, 4> request{};
+            client.Send(request);
+            if (receiveFour() != request) throw std::runtime_error("Invalid echo");
+            const std::array<std::uint8_t, 4> done{'D', 'O', 'N', 'E'};
+            client.Send(done);
+            if (receiveFour() != done) throw std::runtime_error("Invalid acknowledgment");
+            std::array<std::uint8_t, 1> trailing{};
+            if (client.Receive(trailing)) throw std::runtime_error("Unexpected trailing data");
+        }
+        bridge.Stop();
+        bridge.RethrowError();
+    } catch (...) {
+        const auto error = std::current_exception();
+        bridge.Stop();
+        bridge.RethrowError();
+        std::rethrow_exception(error);
+    }
+}
+```
+
+This function completes an empty-message exchange with the example server;
+`example\main.cpp` also demonstrates sending arbitrary payloads.
+The bridge duplicates the supplied handles: the caller remains responsible for
+closing the originals. Destroy the TLS client before stopping the bridge.
+`Stop()` cancels pending forwarding operations and joins its worker threads;
+`RethrowError()` reports forwarding errors or a bridge timeout, since these
+occur on background threads. Destruction also stops the bridge, but does not
+report those errors.
+
+For separate synchronous input and output handles, such as redirected stdin
+and stdout, use the two-handle constructor instead:
+
+```cpp
+mtls::HandleBridge bridge(
+    GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE), 120000);
+```
+
+The constructors without an explicit mode use synchronous I/O. Use
+`HandleIoMode::Overlapped` only with handles opened for overlapped I/O; when
+passing separate input and output handles with an explicit mode, both must
+use that mode. Concurrent reads and writes on a duplex named pipe require the
+overlapped mode.
+
+The timeout is in milliseconds (default: 20000) and limits the entire bridge
+session after the local TCP connection is accepted; it is not an idle timeout
+and is not reset when data flows. Choose a value appropriate for certificate
+authentication and the full application exchange.
+
+To try the bridge without writing code, start the example server as shown
+above and run `mtls_client` with `--transport '\\.\pipe\mtls-example'`.
+The client opens the pipe in overlapped mode and connects to the bridge
+internally. Without `--transport`, it uses stdin/stdout, which must be connected
+to the remote TLS transport; stdout contains binary TLS data, not console text.

@@ -45,6 +45,15 @@ if(CMAKE_GENERATOR MATCHES "^Visual Studio")
     set_target_properties(MtlsEndToEndTests PROPERTIES
         MAP_IMPORTED_CONFIG_MINSIZEREL Release
         MAP_IMPORTED_CONFIG_RELWITHDEBINFO Release)
+    # External MSBuild projects do not implicitly restore packages when built by CMake.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${MTLS_SERVER_PROJECT}" "${MTLS_TEST_PROJECT}")
+    execute_process(
+        COMMAND dotnet restore "${MTLS_TEST_PROJECT}"
+        RESULT_VARIABLE MTLS_RESTORE_RESULT)
+    if(NOT MTLS_RESTORE_RESULT STREQUAL "0")
+        message(FATAL_ERROR "NuGet restore failed: ${MTLS_RESTORE_RESULT}. Check the configured NuGet sources.")
+    endif()
     add_dependencies(MtlsEndToEndTests mtls_client MtlsNamedPipeServer)
 else()
     add_custom_target(MtlsEndToEndTests
