@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 namespace MtlsEndToEndTests;
 
@@ -6,6 +7,22 @@ namespace MtlsEndToEndTests;
 public sealed class EndToEndTests
 {
     private const string WrongPin = "0000000000000000000000000000000000000000";
+
+    [TestMethod]
+    [DataRow(null, StoreLocation.CurrentUser)]
+    [DataRow("", StoreLocation.CurrentUser)]
+    [DataRow("CurrentUser", StoreLocation.CurrentUser)]
+    [DataRow("LocalMachine", StoreLocation.LocalMachine)]
+    public void ParseRootStore_SelectsExpectedLocation(string? value, StoreLocation expected)
+    {
+        Assert.AreEqual(expected, TestCertificates.ParseRootStore(value));
+    }
+
+    [TestMethod]
+    public void ParseRootStore_RejectsInvalidLocation()
+    {
+        Assert.ThrowsExactly<InvalidOperationException>(() => TestCertificates.ParseRootStore("invalid"));
+    }
 
     [TestMethod]
     public async Task NamedPipe_MutualTls_EchoAndDone()

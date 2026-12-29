@@ -47,6 +47,7 @@ jobs:
       - name: Run tests
         timeout-minutes: 15
         env:
+          MTLS_TEST_ROOT_STORE: LocalMachine
           MTLS_TEST_CLIENT: ${{ github.workspace }}\build\Release\mtls_client.exe
           MTLS_TEST_SERVER: ${{ github.workspace }}\artifacts\server\MtlsNamedPipeServer.dll
         run: dotnet test .\tests\MtlsEndToEndTests\MtlsEndToEndTests.csproj --configuration Release --no-restore --logger "trx;LogFileName=mtls-tests.trx" --results-directory .\artifacts\test-results

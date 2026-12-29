@@ -134,9 +134,15 @@ client and server certificate subjects use
 `CN=MTLSTestCPPWinRT_Client_YYYYMMDDHHmm` and
 `CN=MTLSTestCPPWinRT_Server_YYYYMMDDHHmm`; the supporting CA uses
 `CN=MTLSTestCPPWinRT_CA_YYYYMMDDHHmm`. The private-key certificates are
-installed in `CurrentUser\My`, and the CA's public certificate is temporarily
+installed in `CurrentUser\My`, and by default the CA's public certificate is temporarily
 trusted in `CurrentUser\Root`. This changes trust for the current Windows user
 while tests are running. No LocalMachine store is changed.
+
+For unattended runs, set `MTLS_TEST_ROOT_STORE=LocalMachine` to install the CA
+in `LocalMachine\Root` instead, avoiding an interactive trust prompt. This
+requires administrator privileges and changes machine-wide trust temporarily.
+The GitHub Actions workflow uses this option on its hosted runner. The client
+and server private-key certificates remain in `CurrentUser\My`.
 
 Normal cleanup runs even when a test fails: it removes and verifies the exact
 test certificates and deletes their private keys. A forcibly terminated test
@@ -144,9 +150,11 @@ host cannot run cleanup. Each test keeps a temporary
 `%TEMP%\mtls-e2e-certificates-<id>.txt` cleanup journal with store names and
 thumbprints until cleanup succeeds. After an interrupted run, inspect only the
 specific journal for that run and remove its listed thumbprints from the
-indicated `CurrentUser` stores; use `certutil -user -delstore Root <thumbprint>`
-for Root and `Remove-Item -LiteralPath 'Cert:\CurrentUser\My\<thumbprint>'
--DeleteKey` for My. Do not remove certificates by subject alone. Delete the
+indicated stores; use `certutil -user -delstore Root <thumbprint>` for
+`CurrentUser\Root`, `certutil -delstore Root <thumbprint>` for
+`LocalMachine\Root` (as administrator), and
+`Remove-Item -LiteralPath 'Cert:\CurrentUser\My\<thumbprint>' -DeleteKey`
+for My. Do not remove certificates by subject alone. Delete the
 journal only after verifying that all its listed certificates are absent.
 
 ## Library usage
