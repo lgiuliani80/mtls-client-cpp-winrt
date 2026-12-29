@@ -125,6 +125,10 @@ and `MTLS_TEST_SERVER` to absolute paths to select specific binaries. The
 latter is the server DLL, not its launcher. The bridge timeout for normal
 sessions is 120 seconds because certificate authentication can be slow.
 
+The manually triggered GitHub Actions workflow builds the x64 Release
+configuration, uploads the client, library, and server artifacts, and runs
+the end-to-end tests with the test results uploaded separately.
+
 Each test creates a short-lived CA and client and server certificates. The
 client and server certificate subjects use
 `CN=MTLSTestCPPWinRT_Client_YYYYMMDDHHmm` and

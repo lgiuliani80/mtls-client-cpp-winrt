@@ -1,0 +1,60 @@
+name: Windows build and test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Show configured NuGet sources
+        run: dotnet nuget list source
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build native and test projects
+        run: cmake --build build --config Release --target mtls_tests_build
+
+      - name: Build server artifact
+        run: dotnet build .\example\MtlsNamedPipeServer\MtlsNamedPipeServer.csproj --configuration Release --no-restore --output "$env:GITHUB_WORKSPACE\artifacts\server"
+
+      - name: Collect native artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts\native | Out-Null
+          Copy-Item build\Release\mtls_client.exe, build\Release\mtls_transport.dll, build\Release\mtls_transport.lib -Destination artifacts\native
+
+      - name: Upload executables
+        uses: actions/upload-artifact@v4
+        with:
+          name: mtls-windows-x64
+          path: artifacts\
+          if-no-files-found: error
+
+      - name: Run tests
+        timeout-minutes: 15
+        env:
+          MTLS_TEST_CLIENT: ${{ github.workspace }}\build\Release\mtls_client.exe
+          MTLS_TEST_SERVER: ${{ github.workspace }}\artifacts\server\MtlsNamedPipeServer.dll
+        run: dotnet test .\tests\MtlsEndToEndTests\MtlsEndToEndTests.csproj --configuration Release --no-restore --logger "trx;LogFileName=mtls-tests.trx" --results-directory .\artifacts\test-results
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mtls-test-results
+          path: artifacts\test-results\*.trx
+          if-no-files-found: warn
